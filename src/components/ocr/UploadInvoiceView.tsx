@@ -288,17 +288,22 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
       const copy = [...prev];
       const r = { ...copy[index], [field]: value };
 
-      // Recalculate amount when quantity, rate, or discount changes
-      if (field === 'quantity' || field === 'purchaseRate' || field === 'discountPercent') {
+      // Recalculate amount when quantity, rate, discount, or gstRate changes
+      if (field === 'quantity' || field === 'purchaseRate' || field === 'discountPercent' || field === 'gstRate') {
         const qty = Number(field === 'quantity' ? value : r.quantity) || 0;
         const rate = Number(field === 'purchaseRate' ? value : r.purchaseRate) || 0;
         const disc = Number(field === 'discountPercent' ? value : r.discountPercent) || 0;
+        const gstRate = Number(field === 'gstRate' ? value : r.gstRate) || 0;
         const gross = qty * rate;
-        const discountAmt = (gross * disc) / 100;
+        const discountAmt = round2((gross * disc) / 100);
         const taxable = round2(gross - discountAmt);
-        const gstRate = Number(r.gstRate) || 5;
         const totalTax = round2((taxable * gstRate) / 100);
+        r.discountAmount = discountAmt;
         r.taxableAmount = taxable;
+        // Clear printed per-line tax values so totals recompute dynamically after manual edit
+        r.cgst = undefined;
+        r.sgst = undefined;
+        r.igst = undefined;
         r.amount = round2(taxable + totalTax);
       }
 
@@ -400,11 +405,12 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
   }, [rows, selectedRowIds]);
 
   const calcTotals = useMemo(() => {
-    return calculateInvoiceTotals(
+    const base = calculateInvoiceTotals(
       selectedRows.map((r) => ({
         quantity: r.quantity,
         rate: r.purchaseRate,
         discountPercent: r.discountPercent,
+        discountAmount: r.discountAmount,
         gstRate: r.gstRate,
         freeQty: r.freeQty,
       })),
@@ -413,6 +419,43 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
         roundOffPreference: true,
       }
     );
+
+    // If all selected rows carry exact printed tax figures from the supplier invoice
+    // (and have not been manually edited), use them directly to prevent half-paisa rounding drift
+    const hasPrintedTax =
+      selectedRows.length > 0 &&
+      selectedRows.every((r) =>
+        taxType === 'IGST'
+          ? typeof r.igst === 'number' && !isNaN(r.igst)
+          : typeof r.cgst === 'number' && !isNaN(r.cgst) && typeof r.sgst === 'number' && !isNaN(r.sgst)
+      );
+
+    if (!hasPrintedTax) {
+      return base;
+    }
+
+    const taxableAmount = round2(
+      selectedRows.reduce((acc, r) => acc + (typeof r.taxableAmount === 'number' ? r.taxableAmount : round2(r.quantity * r.purchaseRate * (1 - (r.discountPercent || 0) / 100))), 0)
+    );
+    const cgstAmount = taxType === 'IGST' ? 0 : round2(selectedRows.reduce((acc, r) => acc + (Number(r.cgst) || 0), 0));
+    const sgstAmount = taxType === 'IGST' ? 0 : round2(selectedRows.reduce((acc, r) => acc + (Number(r.sgst) || 0), 0));
+    const igstAmount = taxType === 'IGST' ? round2(selectedRows.reduce((acc, r) => acc + (Number(r.igst) || 0), 0)) : 0;
+    const totalTax = round2(cgstAmount + sgstAmount + igstAmount);
+    const subTotal = round2(taxableAmount + totalTax);
+    const grandTotal = Math.round(subTotal);
+    const roundOff = round2(grandTotal - subTotal);
+
+    return {
+      ...base,
+      taxableAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
+      totalTax,
+      subTotal,
+      roundOff,
+      grandTotal,
+    };
   }, [selectedRows, taxType]);
 
   // Document metadata and printed summary comparison
@@ -420,9 +463,15 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
   const printedSummary = extractedData?.printedSummary;
 
   const isDocumentIncomplete = docMeta?.documentCompleteness === 'INCOMPLETE';
-  const reconciliationStatus = docMeta?.reconciliationStatus || 'NEEDS_REVIEW';
   const printedGrandTotal = printedSummary?.printedGrandTotal;
   const grandTotalDiff = printedGrandTotal ? round2(calcTotals.grandTotal - printedGrandTotal) : 0;
+  const reconciliationStatus = isDocumentIncomplete
+    ? 'INCOMPLETE_DOCUMENT'
+    : rows.length === 0
+    ? 'EXTRACTION_FAILED'
+    : printedGrandTotal && Math.abs(grandTotalDiff) > 0.5
+    ? 'NEEDS_REVIEW'
+    : 'VERIFIED';
 
   // Row validation errors check
   const rowValidationErrors = useMemo(() => {
@@ -768,15 +817,23 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
                 <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-sm text-amber-900">
-                    Document Indicates Missing Pages (Page {docMeta?.currentPageNumber || 1} of {docMeta?.indicatedTotalPages || 3})
+                    Document Indicates Missing Pages (Page {docMeta?.currentPageNumber || 1} of {docMeta?.indicatedTotalPages || docMeta?.pagesUploaded || 1})
                   </div>
                   <div className="mt-1 leading-relaxed text-amber-800">
-                    The uploaded file contains only <strong>Page 1</strong>. The footer prints a total of{' '}
-                    <strong>{printedSummary?.printedTotItems || 48} items</strong> and a grand total of{' '}
-                    <strong>₹{(printedGrandTotal || 4738).toFixed(2)}</strong>, while Page 1 contains{' '}
-                    <strong>{rows.length} items</strong> summing to{' '}
+                    The uploaded file contains only <strong>{docMeta?.pagesUploaded || 1} page{(docMeta?.pagesUploaded || 1) > 1 ? 's' : ''}</strong>. The footer prints a total of{' '}
+                    <strong>{printedSummary?.printedTotItems || rows.length} items</strong>
+                    {printedGrandTotal ? (
+                      <>
+                        {' '}and a grand total of <strong>₹{printedGrandTotal.toFixed(2)}</strong>
+                      </>
+                    ) : null}
+                    , while the uploaded page contains <strong>{rows.length} items</strong> summing to{' '}
                     <strong>₹{calcTotals.grandTotal.toFixed(2)}</strong>.
-                    The remaining <strong>{Math.max(0, (printedSummary?.printedTotItems || 48) - rows.length)} items (₹{Math.abs(grandTotalDiff).toFixed(2)})</strong> are on pages 2 and 3.
+                    {printedSummary?.printedTotItems && printedSummary.printedTotItems > rows.length ? (
+                      <>
+                        {' '}The remaining <strong>{printedSummary.printedTotItems - rows.length} items (₹{Math.abs(grandTotalDiff).toFixed(2)})</strong> are on missing pages.
+                      </>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -871,6 +928,27 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
                   </td>
                 </tr>
 
+                {(printedSummary?.printedRoundOff !== undefined || Math.abs(calcTotals.roundOff) > 0) && (
+                  <tr>
+                    <td className="py-2 px-3 font-semibold text-slate-600">Round Off</td>
+                    <td className="py-2 px-3 font-mono font-bold">
+                      {printedSummary?.printedRoundOff !== undefined
+                        ? `${printedSummary.printedRoundOff >= 0 ? '+' : ''}₹${printedSummary.printedRoundOff.toFixed(2)}`
+                        : '—'}
+                    </td>
+                    <td className="py-2 px-3 font-mono font-bold text-teal-700">
+                      {`${calcTotals.roundOff >= 0 ? '+' : ''}₹${calcTotals.roundOff.toFixed(2)}`}
+                    </td>
+                    <td className="py-2 px-3 font-mono">
+                      {printedSummary?.printedRoundOff !== undefined ? (
+                        <span className="text-emerald-700 font-bold">
+                          ₹{(calcTotals.roundOff - printedSummary.printedRoundOff).toFixed(2)}
+                        </span>
+                      ) : '—'}
+                    </td>
+                  </tr>
+                )}
+
                 <tr className="bg-slate-50 font-bold">
                   <td className="py-2.5 px-3 text-slate-900">Grand Total</td>
                   <td className="py-2.5 px-3 font-mono text-slate-900 text-sm">
@@ -881,8 +959,8 @@ export const UploadInvoiceView: React.FC<UploadInvoiceViewProps> = ({
                   </td>
                   <td className="py-2.5 px-3 font-mono text-sm">
                     {printedGrandTotal ? (
-                      <span className={Math.abs(grandTotalDiff) > 1.5 ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
-                        {grandTotalDiff >= 0 ? `+₹${grandTotalDiff.toFixed(2)}` : `-₹${Math.abs(grandTotalDiff).toFixed(2)}`}
+                      <span className={Math.abs(grandTotalDiff) > 0.5 ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                        {Math.abs(grandTotalDiff) < 0.01 ? 'Exact Match' : grandTotalDiff >= 0 ? `+₹${grandTotalDiff.toFixed(2)}` : `-₹${Math.abs(grandTotalDiff).toFixed(2)}`}
                       </span>
                     ) : '—'}
                   </td>

@@ -220,6 +220,7 @@ export interface ExtractedMedicineRow {
   mrp: number;
   purchaseRate: number;
   discountPercent: number;
+  discountAmount?: number;
   gstRate: number;
   cgst?: number;
   sgst?: number;
@@ -243,10 +244,16 @@ export interface PrintedInvoiceSummary {
   printedCgstAmount?: number;
   printedSgstAmount?: number;
   printedTotalTax?: number;
+  printedRoundOff?: number;
+  printedCreditNote?: number;
+  printedDebitNote?: number;
+  printedTcs?: number;
   printedGrandTotal?: number;
+  grandTotalSource?: 'MATCHED_BILL_ROW' | 'FOOTER_BLOCK' | 'EXPLICIT_LABEL' | 'COMPUTED_SUMMARY';
 }
 
 export interface DocumentMeta {
+  parserVersion?: string;
   pagesUploaded: number;
   pagesProcessed: number;
   indicatedTotalPages?: number;

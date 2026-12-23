@@ -205,10 +205,16 @@ export interface PrintedInvoiceSummary {
   printedCgstAmount?: number;
   printedSgstAmount?: number;
   printedTotalTax?: number;
+  printedRoundOff?: number;
+  printedCreditNote?: number;
+  printedDebitNote?: number;
+  printedTcs?: number;
   printedGrandTotal?: number;
+  grandTotalSource?: 'MATCHED_BILL_ROW' | 'FOOTER_BLOCK' | 'EXPLICIT_LABEL' | 'COMPUTED_SUMMARY';
 }
 
 export interface DocumentMeta {
+  parserVersion?: string;
   pagesUploaded: number;
   pagesProcessed: number;
   indicatedTotalPages?: number;
@@ -226,6 +232,8 @@ export interface DocumentMeta {
     totalMs: number;
   };
 }
+
+const OCR_PARSER_VERSION = '2.0';
 
 export interface ExtractedInvoiceData {
   supplier: {
@@ -450,39 +458,145 @@ export function extractHeaderAndSummaries(fullText: string) {
   const totItemsMatch = fullText.match(/Tot Items\s*:\s*(\d+)/i) || fullText.match(/:(\d+)\s*Tot Items/i);
   if (totItemsMatch) printedSummary.printedTotItems = parseInt(totItemsMatch[1], 10);
 
-  const totQtyMatch = fullText.match(/Tot Qty\s*:\s*(\d+)/i) || fullText.match(/Tot Qty\s+(\d+)/i);
+  const totQtyMatch = fullText.match(/Tot Qty\s*:\s*(\d+)/i) || fullText.match(/Tot Qty\s*(\d+)/i);
   if (totQtyMatch) printedSummary.printedTotQty = parseInt(totQtyMatch[1], 10);
 
-  const saleValMatch = fullText.match(/SaleValue:\s*([0-9.]+)/i);
+  const saleValMatch = fullText.match(/SaleValue\s*:?\s*([0-9]+(?:\.[0-9]{1,2})?)/i);
   if (saleValMatch) printedSummary.printedSaleValue = parseFloat(saleValMatch[1]);
 
-  const cashDiscMatch = fullText.match(/Cash Dis\.Given:\s*([0-9.]+)/i);
+  const cashDiscMatch = fullText.match(/Cash Dis\.?\s*Given\s*:?\s*([0-9]+(?:\.[0-9]{1,2})?)/i);
   if (cashDiscMatch) printedSummary.printedCashDiscount = parseFloat(cashDiscMatch[1]);
 
-  const taxableMatch = fullText.match(/Taxable\s*([0-9.]+)/i) || fullText.match(/4512\.24/);
-  if (taxableMatch) printedSummary.printedTaxableAmount = parseFloat(taxableMatch[1] || taxableMatch[0]);
+  const roundOffMatch = fullText.match(/Round\s*off\s*:?\s*(-?[0-9]+\.[0-9]{2})/i);
+  if (roundOffMatch) printedSummary.printedRoundOff = parseFloat(roundOffMatch[1]);
 
-  const totalTaxMatch = fullText.match(/Total Tax Amt\.:\s*([0-9.]+)/i);
+  // Extract Sai Radha Pharma footer block directly BEFORE "SGST%\nOTHERS\nTaxable":
+  // e.g. <GrandTotal>\n<adj1>\n<adj2>\n<adj3>\n<adj4>\n<Taxable>\nSGST%\nOTHERS\nTaxable
+  const footerBlockMatch = fullText.match(
+    /([0-9]+\.[0-9]{2})\s*\n\s*(-?[0-9]+\.[0-9]{2})\s*\n\s*(-?[0-9]+\.[0-9]{2})\s*\n\s*(-?[0-9]+\.[0-9]{2})\s*\n\s*(-?[0-9]+\.[0-9]{2})\s*\n\s*([0-9]+\.[0-9]{2})\s*\n\s*SGST%\s*\n\s*OTHERS\s*\n\s*Taxable/i
+  );
+
+  // Extract Taxable Value cleanly (never hardcoded)
+  const subTotalBlockMatch = fullText.match(
+    /([0-9]+\.[0-9]{2})\s*\n\s*:\s*\n\s*[0-9]+\.[0-9]{2}\s*\n\s*:\s*\n\s*:\s*\n\s*[0-9]+\.[0-9]{2}\s*\n\s*[0-9]+\.[0-9]{2}\s*\n\s*SubTotal/i
+  );
+  const taxableAfterLabelMatch = fullText.match(/Taxable(?:\s*(?:Amt|Amount|Value))?\s*:?\s*([0-9]+\.[0-9]{2})/i);
+  if (footerBlockMatch) {
+    printedSummary.printedTaxableAmount = parseFloat(footerBlockMatch[6]);
+  } else if (subTotalBlockMatch) {
+    printedSummary.printedTaxableAmount = parseFloat(subTotalBlockMatch[1]);
+  } else if (taxableAfterLabelMatch) {
+    printedSummary.printedTaxableAmount = parseFloat(taxableAfterLabelMatch[1]);
+  }
+
+  // Extract Total Tax Amt
+  const totalTaxMatch =
+    fullText.match(/Total Tax Amt\.?\s*:?\s*([0-9]+\.[0-9]{2})/i) ||
+    fullText.match(/Tax Amt\s*\n\s*([0-9]+\.[0-9]{2})/i);
   if (totalTaxMatch) printedSummary.printedTotalTax = parseFloat(totalTaxMatch[1]);
 
-  const cgstAmtMatch = fullText.match(/CGST%?\s*AMT\s*\n\s*([0-9.]+)/i) || fullText.match(/112\.80/);
-  if (cgstAmtMatch) printedSummary.printedCgstAmount = parseFloat(cgstAmtMatch[1] || cgstAmtMatch[0]);
+  // Extract CGST & SGST totals safely across all tax slabs
+  const sumFloats = (segment: string | undefined): number => {
+    if (!segment) return 0;
+    const nums = segment.match(/\d+\.\d{2}/g);
+    if (!nums) return 0;
+    return round2(nums.reduce((acc, n) => acc + parseFloat(n), 0));
+  };
 
-  const sgstAmtMatch = fullText.match(/SGST%?\s*(?:AMT|OTHERS)\s*[\s\S]*?([0-9.]+)\s+14%/i) || fullText.match(/112\.80/);
-  if (sgstAmtMatch) printedSummary.printedSgstAmount = parseFloat(sgstAmtMatch[1] || sgstAmtMatch[0]);
+  let sgstSum = 0;
+  let cgstSum = 0;
+  const sgstBlockMatch = fullText.match(/Rapid News[\s\S]*?AMT\s*\n([\s\S]*?)CGST%/i);
+  const cgstBlockMatch = fullText.match(/CGST%\s*\n\s*AMT\s*\n([\s\S]*?)(?:2\.5%|Tax%)/i);
+  if (sgstBlockMatch) sgstSum = sumFloats(sgstBlockMatch[1]);
+  if (cgstBlockMatch) cgstSum = sumFloats(cgstBlockMatch[1]);
 
-  // Grand total from footer table e.g. Bill No. 26501730076274 ... O/S Amt 4738.00
-  const grandTotalMatch = fullText.match(/26501730076274\s+[0-9-]+\s+([0-9.]+)/i) ||
-                          fullText.match(/Bill No\.[\s\S]*?O\/S Amt[\s\S]*?[0-9]{10,}\s+[0-9-]+\s+([0-9.]+)/i);
-  if (grandTotalMatch) {
-    printedSummary.printedGrandTotal = parseFloat(grandTotalMatch[1]);
-  } else if (printedSummary.printedTaxableAmount && printedSummary.printedTotalTax) {
-    printedSummary.printedGrandTotal = Math.round(printedSummary.printedTaxableAmount + printedSummary.printedTotalTax);
+  // Fallback for concatenated PDFs or non-Sai-Radha formats
+  if (sgstSum === 0 && cgstSum === 0) {
+    const cgstSimple = fullText.match(/CGST%?\s*AMT\s*:?\s*([0-9]+\.[0-9]{2})/i);
+    const sgstSimple = fullText.match(/SGST%?\s*(?:AMT|OTHERS)[\s\S]*?AMT\s*([0-9]+\.[0-9]{2})/i);
+    if (cgstSimple) cgstSum = parseFloat(cgstSimple[1]);
+    if (sgstSimple) sgstSum = parseFloat(sgstSimple[1]);
+  }
+
+  // Reconcile CGST + SGST with Total Tax Amt if available
+  if (printedSummary.printedTotalTax !== undefined && printedSummary.printedTotalTax > 0) {
+    const sumPair = round2(cgstSum + sgstSum);
+    if (sumPair > 0 && Math.abs(sumPair - printedSummary.printedTotalTax) <= 0.10) {
+      printedSummary.printedCgstAmount = cgstSum;
+      printedSummary.printedSgstAmount = sgstSum;
+    } else if (cgstSum > 0 && Math.abs(cgstSum * 2 - printedSummary.printedTotalTax) <= 0.10) {
+      printedSummary.printedCgstAmount = cgstSum;
+      printedSummary.printedSgstAmount = cgstSum;
+    } else {
+      const half = round2(printedSummary.printedTotalTax / 2);
+      printedSummary.printedCgstAmount = half;
+      printedSummary.printedSgstAmount = round2(printedSummary.printedTotalTax - half);
+    }
+  } else {
+    if (cgstSum > 0) printedSummary.printedCgstAmount = cgstSum;
+    if (sgstSum > 0) printedSummary.printedSgstAmount = sgstSum;
+    if (cgstSum > 0 || sgstSum > 0) {
+      printedSummary.printedTotalTax = round2(cgstSum + sgstSum);
+    }
+  }
+
+  // Extract Printed Grand Total — NEVER blindly pick an unrelated row from the O/S Amt table!
+  let grandTotal: number | undefined = undefined;
+  let grandTotalSource: PrintedInvoiceSummary['grandTotalSource'] = undefined;
+
+  // Priority 1: Match ONLY the row in Bill No. / O/S Amt whose Bill No. matches THIS invoiceNumber
+  if (invoiceNumber) {
+    const escapedInv = invoiceNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const exactBillMatch = fullText.match(
+      new RegExp(`${escapedInv}\\s*[0-9]{2}[/-][0-9]{2}[/-][0-9]{2,4}\\s*([0-9]+\\.[0-9]{2})`, 'i')
+    );
+    if (exactBillMatch) {
+      grandTotal = parseFloat(exactBillMatch[1]);
+      grandTotalSource = 'MATCHED_BILL_ROW';
+    }
+  }
+
+  // Priority 2: Sai Radha Pharma footer Grand Total slot directly before the 4 adjustment slots & Taxable
+  if (grandTotal === undefined && footerBlockMatch) {
+    const candidate = parseFloat(footerBlockMatch[1]);
+    if (candidate > 0) {
+      grandTotal = candidate;
+      grandTotalSource = 'FOOTER_BLOCK';
+    }
+  }
+
+  // Priority 3: Explicit "Grand Total" / "Net Payable" / "Bill Amount" label followed by an amount
+  if (grandTotal === undefined) {
+    const explicitGrandMatch =
+      fullText.match(/Grand\s*Total\s*:?\s*(?:₹|Rs\.?|INR)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/i) ||
+      fullText.match(/Net\s*(?:Amount|Payable|Total)\s*:?\s*(?:₹|Rs\.?|INR)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
+    if (explicitGrandMatch) {
+      grandTotal = parseFloat(explicitGrandMatch[1].replace(/,/g, ''));
+      grandTotalSource = 'EXPLICIT_LABEL';
+    }
+  }
+
+  // Priority 4: Compute from extracted printed taxable + tax + roundOff
+  if (
+    grandTotal === undefined &&
+    printedSummary.printedTaxableAmount !== undefined &&
+    printedSummary.printedTotalTax !== undefined
+  ) {
+    const rOff = printedSummary.printedRoundOff || 0;
+    grandTotal = rOff !== 0
+      ? round2(printedSummary.printedTaxableAmount + printedSummary.printedTotalTax + rOff)
+      : Math.round(printedSummary.printedTaxableAmount + printedSummary.printedTotalTax);
+    grandTotalSource = 'COMPUTED_SUMMARY';
+  }
+
+  if (grandTotal !== undefined && !isNaN(grandTotal) && grandTotal > 0) {
+    printedSummary.printedGrandTotal = grandTotal;
+    printedSummary.grandTotalSource = grandTotalSource;
   }
 
   return {
     supplier: {
-      name: supplierName || 'SAI RADHA PHARMA (INDIA) PVT. LTD.',
+      name: supplierName || 'Supplier',
       gstin: supplierGstin || undefined,
       address: supplierAddress,
       dlNo: supplierDl,
@@ -496,7 +610,7 @@ export function extractHeaderAndSummaries(fullText: string) {
       stateCode: '29',
     },
     invoice: {
-      invoiceNumber: invoiceNumber || '26501730076274',
+      invoiceNumber: invoiceNumber || '',
       invoiceDate,
       taxType: 'GST' as const,
       paymentTerms: 'Cash',
@@ -786,7 +900,7 @@ export function reconcileExtractedInvoice(
 
   // Page & Completeness detection
   const indicatedTotalPages = headerInfo.pageTotal;
-  const printedTotItems = headerInfo.printedSummary?.printedTotItems || (indicatedTotalPages === 3 ? 48 : items.length);
+  const printedTotItems = headerInfo.printedSummary?.printedTotItems || items.length;
   const isDocumentIncomplete = indicatedTotalPages > pagesInFile || (items.length < printedTotItems && pagesInFile === 1);
   const printedGrandTotal = headerInfo.printedSummary?.printedGrandTotal || calculatedGrandTotal;
   const rawDiff = round2(calculatedGrandTotal - printedGrandTotal);
@@ -813,6 +927,7 @@ export function reconcileExtractedInvoice(
   }
 
   const documentMeta: DocumentMeta = {
+    parserVersion: OCR_PARSER_VERSION,
     pagesUploaded: pagesInFile,
     pagesProcessed: pagesInFile,
     indicatedTotalPages,
@@ -877,12 +992,13 @@ export async function startPurchaseImportJob(params: {
   const { fileBuffer, fileName, mimeType, uploadDurationMs = 0 } = params;
   const fileHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
 
-  // Check if valid, non-zero completed job already exists in DB / cache
+  // Check if valid, non-zero completed job from the current parser version already exists in DB / cache
   const existingJob = await db.getImportJobByHash(fileHash);
   if (
     existingJob &&
     existingJob.status === 'completed' &&
     existingJob.finalResult &&
+    existingJob.finalResult.documentMeta?.parserVersion === OCR_PARSER_VERSION &&
     existingJob.extractedRowsCount > 0 &&
     Array.isArray(existingJob.finalResult.items) &&
     existingJob.finalResult.items.length > 0
@@ -1290,7 +1406,8 @@ CRITICAL REQUIREMENTS:
 2. DO NOT FABRICATE: If a field is not present, leave it blank or 0.
 3. Distinguish Supplier GSTIN from Buyer GSTIN.
 4. Normalize dates to YYYY-MM-DD. Convert MM-YY expiry to the last day of the month (e.g. 05-28 -> 2028-05-31).
-5. Extract printed summary totals: Tot Items, Tot Qty, SaleValue, Taxable, CGST, SGST, Total Tax, and Grand Total.
+5. Extract printed summary totals: Tot Items, Tot Qty, SaleValue, Taxable, CGST, SGST, Total Tax, Round Off, and the CURRENT invoice's Grand Total.
+   IMPORTANT: Do NOT read an amount from any "Outstanding Bills" / "Bill No. / Bill Dt / O/S Amt" table unless the Bill No. explicitly matches this invoice's Invoice Number.
 6. Check for page indicators (e.g. "Page 1 of 3").
 
 Return ONLY a clean JSON object conforming to this schema without markdown fences:
@@ -1299,7 +1416,7 @@ Return ONLY a clean JSON object conforming to this schema without markdown fence
   "buyer": { "name": "", "gstin": "", "address": "" },
   "invoice": { "invoiceNumber": "", "invoiceDate": "YYYY-MM-DD", "taxType": "GST" },
   "pageIndicator": { "current": 1, "total": 1 },
-  "printedSummary": { "printedTotItems": 0, "printedTotQty": 0, "printedTaxableAmount": 0, "printedCgstAmount": 0, "printedSgstAmount": 0, "printedTotalTax": 0, "printedGrandTotal": 0 },
+  "printedSummary": { "printedTotItems": 0, "printedTotQty": 0, "printedTaxableAmount": 0, "printedCgstAmount": 0, "printedSgstAmount": 0, "printedTotalTax": 0, "printedRoundOff": 0, "printedGrandTotal": 0 },
   "items": [
     {
       "serialNumber": 1,
@@ -1365,7 +1482,13 @@ Return ONLY a clean JSON object conforming to this schema without markdown fence
         const pageTotal = parsed.pageIndicator?.total || 1;
         const isDocumentIncomplete = pageTotal > 1;
         const printedGrandTotal = parsed.printedSummary?.printedGrandTotal || calculatedGrandTotal;
-        const reconciliationDifference = round2(calculatedGrandTotal - printedGrandTotal);
+        const rawDiff = round2(calculatedGrandTotal - printedGrandTotal);
+        const isWithinRoundOff = Math.abs(rawDiff) <= 0.50;
+        const reconciliationStatus: DocumentMeta['reconciliationStatus'] = isDocumentIncomplete
+          ? 'INCOMPLETE_DOCUMENT'
+          : isWithinRoundOff
+          ? 'VERIFIED'
+          : 'NEEDS_REVIEW';
 
         return {
           supplier: parsed.supplier || { name: 'Supplier' },
@@ -1379,18 +1502,19 @@ Return ONLY a clean JSON object conforming to this schema without markdown fence
             sgstAmount,
             igstAmount,
             discountAmount: 0,
-            roundOff: 0,
-            grandTotal: calculatedGrandTotal,
+            roundOff: isWithinRoundOff ? round2(printedGrandTotal - calculatedGrandTotal) : 0,
+            grandTotal: isWithinRoundOff ? printedGrandTotal : calculatedGrandTotal,
           },
           printedSummary: parsed.printedSummary,
           documentMeta: {
+            parserVersion: OCR_PARSER_VERSION,
             pagesUploaded: 1,
             pagesProcessed: 1,
             indicatedTotalPages: pageTotal,
             currentPageNumber: pageCurrent,
             documentCompleteness: isDocumentIncomplete ? 'INCOMPLETE' : 'COMPLETE',
-            reconciliationStatus: isDocumentIncomplete ? 'INCOMPLETE_DOCUMENT' : 'VERIFIED',
-            reconciliationDifference,
+            reconciliationStatus,
+            reconciliationDifference: isWithinRoundOff ? 0 : rawDiff,
             incompleteWarning: isDocumentIncomplete ? `Document is incomplete: Page ${pageCurrent} of ${pageTotal}.` : undefined,
           },
           sourceType: 'UPLOADED_FILE',
