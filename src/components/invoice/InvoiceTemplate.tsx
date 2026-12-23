@@ -100,17 +100,17 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
   return (
     <div
       id={id}
-      className={`invoice-container bg-white text-slate-900 border border-slate-400 p-4 sm:p-6 w-full max-w-[210mm] mx-auto shadow-xs font-sans text-xs box-border ${className}`}
-      style={{ minWidth: '190mm', backgroundColor: '#ffffff' }}
+      className={`invoice-container bg-white text-slate-900 border border-slate-400 p-4 sm:p-5 w-full max-w-[210mm] mx-auto shadow-xs font-sans text-xs box-border ${className}`}
+      style={{ backgroundColor: '#ffffff' }}
     >
       {/* Header — Clean, symmetric, with ORIGINAL / DUPLICATE completely removed */}
-      <div className="flex justify-between items-start border-b border-slate-400 pb-3">
-        <div className="w-20 hidden sm:block"></div>
-        <div className="text-center flex-1 px-2">
+      <div className="invoice-keep-together flex justify-between items-start border-b border-slate-400 pb-3" data-pdf-keep="true">
+        <div className="w-20 shrink-0"></div>
+        <div className="text-center flex-1 px-2 min-w-0">
           <span className="text-xs font-bold tracking-widest text-slate-700 block uppercase">
             TAX INVOICE
           </span>
-          <h1 className="text-2xl font-black tracking-tight text-slate-950 uppercase mt-0.5">
+          <h1 className="text-2xl font-black tracking-tight text-slate-950 uppercase mt-0.5 leading-tight">
             {profile.storeName || 'APEX MEDI SALES'}
           </h1>
           <p className="text-[11px] text-slate-700 font-medium leading-tight mt-1 max-w-lg mx-auto">
@@ -127,8 +127,8 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
             D.L.NO.: {profile.dlNo1} &amp; {profile.dlNo2}
           </p>
         </div>
-        <div className="w-20 text-right">
-          <span className="text-[10px] border border-slate-400 px-1.5 py-0.5 rounded font-mono uppercase font-semibold">
+        <div className="w-20 shrink-0 text-right">
+          <span className="inline-block text-[10px] border border-slate-400 px-1.5 py-0.5 rounded font-mono uppercase font-semibold whitespace-nowrap">
             HSN 3004
           </span>
         </div>
@@ -194,43 +194,63 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
       </div>
 
       {/* Itemized Medicine Table */}
-      <div className="overflow-x-auto my-2">
-        <table className="invoice-table w-full text-left border-collapse border-b border-slate-400 text-[11px]">
+      <div className="invoice-table-wrap w-full my-2 overflow-x-auto print:overflow-visible">
+        <table className="invoice-table table-fixed w-full min-w-[660px] sm:min-w-0 print:min-w-0 text-left border-collapse border-b border-slate-400 text-[9.5px] leading-tight">
+          <colgroup>
+            <col style={{ width: '4%' }} />
+            <col style={{ width: '21%' }} />
+            <col style={{ width: '6.5%' }} />
+            <col style={{ width: '8%' }} />
+            <col style={{ width: '10.5%' }} />
+            <col style={{ width: '7%' }} />
+            <col style={{ width: '4.5%' }} />
+            <col style={{ width: '4%' }} />
+            <col style={{ width: '7.5%' }} />
+            <col style={{ width: '7.5%' }} />
+            <col style={{ width: '4.5%' }} />
+            <col style={{ width: '4%' }} />
+            <col style={{ width: '11%' }} />
+          </colgroup>
           <thead>
             <tr className="border-b border-slate-400 bg-slate-50 font-semibold text-slate-800">
-              <th className="py-1.5 px-1.5 text-center w-8 border-r border-slate-300">Sno</th>
-              <th className="py-1.5 px-2 border-r border-slate-300">Product Name</th>
-              <th className="py-1.5 px-1.5 text-center border-r border-slate-300">Pack</th>
-              <th className="py-1.5 px-1.5 text-center border-r border-slate-300">HSN</th>
-              <th className="py-1.5 px-1.5 text-center border-r border-slate-300">Batch No.</th>
-              <th className="py-1.5 px-1.5 text-center border-r border-slate-300">Exp</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300">Qty.</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300">Free</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300">M.R.P.</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300">Rate</th>
-              <th className="py-1.5 px-1.5 text-right border-r border-slate-300">Dis%</th>
-              <th className="py-1.5 px-1.5 text-center border-r border-slate-300">G%</th>
-              <th className="py-1.5 px-2 text-right">Amount</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">Sno</th>
+              <th className="py-1.5 px-1.5 border-r border-slate-300">Product Name</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">Pack</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">HSN</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">Batch No.</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">Exp</th>
+              <th className="py-1.5 px-1 text-right border-r border-slate-300">Qty.</th>
+              <th className="py-1.5 px-1 text-right border-r border-slate-300">Free</th>
+              <th className="py-1.5 px-1 text-right border-r border-slate-300">M.R.P.</th>
+              <th className="py-1.5 px-1 text-right border-r border-slate-300">Rate</th>
+              <th className="py-1.5 px-1 text-right border-r border-slate-300">Dis%</th>
+              <th className="py-1.5 px-1 text-center border-r border-slate-300">G%</th>
+              <th className="py-1.5 px-1.5 text-right">Amount</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {sale.items.map((item, idx) => (
-              <tr key={item.id || idx} className="hover:bg-slate-50/50" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
-                <td className="py-1.5 px-1.5 text-center text-slate-500 border-r border-slate-200">{idx + 1}</td>
-                <td className="py-1.5 px-2 font-medium text-slate-900 border-r border-slate-200">
+              <tr
+                key={item.id || idx}
+                className="hover:bg-slate-50/50"
+                data-pdf-row="true"
+                style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              >
+                <td className="py-1.5 px-1 text-center text-slate-500 border-r border-slate-200 align-top tabular-nums">{idx + 1}</td>
+                <td className="py-1.5 px-1.5 font-medium text-slate-900 border-r border-slate-200 align-top break-words">
                   {item.medicineName}
                 </td>
-                <td className="py-1.5 px-1.5 text-center text-slate-600 border-r border-slate-200">{item.packing || '-'}</td>
-                <td className="py-1.5 px-1.5 text-center font-mono text-slate-600 border-r border-slate-200">{item.hsnCode || '3004'}</td>
-                <td className="py-1.5 px-1.5 text-center font-mono font-medium text-slate-800 border-r border-slate-200">{item.batchNumber}</td>
-                <td className="py-1.5 px-1.5 text-center font-mono text-slate-600 border-r border-slate-200">{item.expiryDate.substring(0, 7)}</td>
-                <td className="py-1.5 px-1.5 text-right font-semibold text-slate-950 border-r border-slate-200">{item.quantity}</td>
-                <td className="py-1.5 px-1.5 text-right text-slate-500 border-r border-slate-200">{item.freeQty || 0}</td>
-                <td className="py-1.5 px-1.5 text-right font-mono text-slate-700 border-r border-slate-200">{item.mrp.toFixed(2)}</td>
-                <td className="py-1.5 px-1.5 text-right font-mono text-slate-900 border-r border-slate-200">{item.sellingRate.toFixed(2)}</td>
-                <td className="py-1.5 px-1.5 text-right font-mono text-slate-600 border-r border-slate-200">{item.discountPercent || 0}</td>
-                <td className="py-1.5 px-1.5 text-center font-mono text-slate-700 border-r border-slate-200">{item.gstRate}</td>
-                <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-950">{item.lineTotal.toFixed(2)}</td>
+                <td className="py-1.5 px-1 text-center text-slate-600 border-r border-slate-200 align-top break-words">{item.packing || '-'}</td>
+                <td className="py-1.5 px-1 text-center font-mono text-slate-600 border-r border-slate-200 align-top break-all">{item.hsnCode || '3004'}</td>
+                <td className="py-1.5 px-1 text-center font-mono font-medium text-slate-800 border-r border-slate-200 align-top break-all">{item.batchNumber}</td>
+                <td className="py-1.5 px-1 text-center font-mono text-slate-600 border-r border-slate-200 align-top whitespace-nowrap">{item.expiryDate.substring(0, 7)}</td>
+                <td className="py-1.5 px-1 text-right font-semibold text-slate-950 border-r border-slate-200 align-top tabular-nums">{item.quantity}</td>
+                <td className="py-1.5 px-1 text-right text-slate-500 border-r border-slate-200 align-top tabular-nums">{item.freeQty || 0}</td>
+                <td className="py-1.5 px-1 text-right font-mono text-slate-700 border-r border-slate-200 align-top tabular-nums">{item.mrp.toFixed(2)}</td>
+                <td className="py-1.5 px-1 text-right font-mono text-slate-900 border-r border-slate-200 align-top tabular-nums">{item.sellingRate.toFixed(2)}</td>
+                <td className="py-1.5 px-1 text-right font-mono text-slate-600 border-r border-slate-200 align-top tabular-nums">{item.discountPercent || 0}</td>
+                <td className="py-1.5 px-1 text-center font-mono text-slate-700 border-r border-slate-200 align-top tabular-nums">{item.gstRate}</td>
+                <td className="py-1.5 px-1.5 text-right font-mono font-bold text-slate-950 align-top tabular-nums whitespace-nowrap">{item.lineTotal.toFixed(2)}</td>
               </tr>
             ))}
           </tbody>
@@ -238,7 +258,7 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
       </div>
 
       {/* Tax Matrix & Summary Totals Box */}
-      <div className="grid grid-cols-12 gap-3 pt-2 border-b border-slate-400 pb-3" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+      <div className="invoice-keep-together grid grid-cols-12 gap-3 pt-2 border-b border-slate-400 pb-3" data-pdf-keep="true" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
         {/* Left Column: GST Breakdown Matrix */}
         <div className="col-span-7">
           <div className="text-[10px] font-semibold text-slate-700 uppercase tracking-wide mb-1">
@@ -314,13 +334,13 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
       </div>
 
       {/* Rupees In Words */}
-      <div className="py-2 text-[11px] border-b border-slate-300" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+      <div className="invoice-keep-together py-2 text-[11px] border-b border-slate-300" data-pdf-keep="true" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
         <span className="font-semibold text-slate-700">Amount in Words: </span>
         <span className="font-bold text-slate-900">{numberToIndianWords(sale.grandTotal)}</span>
       </div>
 
       {/* Footer with Terms, QR Code & Signatory */}
-      <div className="grid grid-cols-12 gap-3 pt-3 items-end" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+      <div className="invoice-keep-together grid grid-cols-12 gap-3 pt-3 items-end" data-pdf-keep="true" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
         {/* Terms & Conditions */}
         <div className="col-span-7">
           <div className="text-[10px] font-bold text-slate-800 uppercase tracking-wide mb-1">
@@ -400,7 +420,7 @@ export const InvoiceTemplate: React.FC<InvoiceTemplateProps> = ({
       </div>
 
       {/* ERP Attribution Footnote */}
-      <div className="text-[9px] text-slate-400 text-center border-t border-slate-200 mt-3 pt-1" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+      <div className="invoice-keep-together text-[9px] text-slate-400 text-center border-t border-slate-200 mt-3 pt-1" data-pdf-keep="true" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
         Apex Medi Sales ERP · Ph: {profile.phone || '9113917343'} · Tax Invoice
       </div>
     </div>

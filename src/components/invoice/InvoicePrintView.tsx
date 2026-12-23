@@ -97,7 +97,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({ sale, profil
     setErrorMessage(null);
     setIsDownloading(true);
     try {
-      const fileName = `Invoice_${sale.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      const fileName = `Invoice_${currentSale.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
       await downloadInvoicePdf('invoice-printable-root', fileName);
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 3000);
@@ -111,7 +111,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({ sale, profil
 
   return (
     <div className="bg-slate-900/60 fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto backdrop-blur-xs">
-      <div className="bg-white text-slate-900 rounded-xl shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col border border-slate-200">
+      <div className="bg-white text-slate-900 rounded-xl shadow-2xl max-w-[920px] w-full max-h-[96vh] flex flex-col border border-slate-200">
         {/* Top Control Bar (Hidden on print) */}
         <div className="p-3 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-2">
@@ -247,7 +247,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({ sale, profil
         )}
 
         {/* Printable & Visible Invoice Area: Single Source of Truth */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 font-sans text-xs bg-slate-100/50 print:p-0 print:m-0 print:bg-white">
+        <div className="p-3 sm:p-6 overflow-auto flex-1 font-sans text-xs bg-slate-100/50 print:p-0 print:m-0 print:bg-white">
           <InvoiceTemplate
             id="invoice-printable-root"
             sale={currentSale}

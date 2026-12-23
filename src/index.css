@@ -34,6 +34,17 @@
   --color-rose-600: #e11d48;
   --color-rose-100: #ffe4e6;
   --color-rose-50: #fff1f2;
+
+  --color-amber-900: #78350f;
+  --color-amber-800: #92400e;
+  --color-amber-700: #b45309;
+  --color-amber-600: #d97706;
+  --color-amber-500: #f59e0b;
+  --color-amber-400: #fbbf24;
+  --color-amber-300: #fcd34d;
+  --color-amber-200: #fde68a;
+  --color-amber-100: #fef3c7;
+  --color-amber-50: #fffbeb;
 }
 
 @page {
@@ -42,10 +53,12 @@
 }
 
 @media print {
+  html,
   body {
-    margin: 0;
-    padding: 0;
-    background: white !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -53,9 +66,19 @@
   .invoice-container {
     width: 100% !important;
     max-width: none !important;
+    min-width: 0 !important;
     margin: 0 !important;
+    padding: 4mm !important;
     box-shadow: none !important;
     border: 1px solid #94a3b8 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .invoice-table-wrap {
+    width: 100% !important;
+    overflow: visible !important;
+    max-height: none !important;
   }
 
   .no-print,
@@ -65,10 +88,17 @@
 
   .invoice-table {
     width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
     border-collapse: collapse !important;
   }
 
-  tr {
+  .invoice-table thead {
+    display: table-header-group !important;
+  }
+
+  .invoice-table tr,
+  .invoice-keep-together {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
